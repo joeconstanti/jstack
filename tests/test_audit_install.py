@@ -131,3 +131,107 @@ class InstallationAuditTests(unittest.TestCase):
         self.assertIn('2 SEO records', self.audit(0))
         path.write_bytes(b'custom')
         self.assertIn('locally modified: ' + key, self.audit())
+
+    def test_fingerprint_tracks_content_and_modes_independently_of_order(self):
+        from scripts.audit_install import fingerprint
+
+        records = {'b': {'target': 'skill', 'kind': 'link'}, 'a': {'executable': False, 'sha256': 'a' * 64}}
+        original = fingerprint(records)
+        self.assertEqual(original, fingerprint(json.loads(json.dumps(records, sort_keys=True))))
+        for key, field, value in [
+            ('a', 'sha256', 'b' * 64),
+            ('a', 'executable', True),
+            ('b', 'target', 'other'),
+        ]:
+            changed = {**records, key: {**records[key], field: value}}
+            self.assertNotEqual(original, fingerprint(changed))
+
+    def test_project_list_mixed_results_repeat_without_writes(self):
+        import shutil
+
+        saved = self.install()
+        clean = self.root / 'matching project'
+        shutil.copytree(self.root / '.agents', clean / '.agents', symlinks=True)
+        for provider in ('.claude', '.gemini', '.cursor', '.opencode'):
+            shutil.copytree(self.root / provider, clean / provider, symlinks=True)
+        # Same version, earlier payload. No new manifest fields required.
+        key = '.agents/jstack/rules.md'
+        (self.root / key).write_bytes(b'old')
+        saved['files'][key]['sha256'] = digest(b'old')
+        self.manifest.write_text(json.dumps(saved))
+        inventory = self.root.resolve() / 'roots.txt'
+        inventory.write_text('# projects\n\nmissing\nmatching project\n.\nmatching project\n')
+        before = self.snapshot()
+        args = ('--projects-file', inventory, '--json')
+        output = self.audit(1, *args)
+        self.assertEqual(output, self.audit(1, *args))
+        self.assertEqual(before, self.snapshot())
+        report = json.loads(output)
+        stale, unknown, clean = report['projects']
+        self.assertEqual([stale['status'], unknown['status'], clean['status']], ['drift', 'unknown', 'match'])
+        self.assertEqual(clean['manifest_sha256'], report['bundle_sha256'])
+        self.assertNotEqual(stale['manifest_sha256'], report['bundle_sha256'])
+        self.assertEqual(stale['integrity'], [])
+        self.assertIn('manifest differs from distribution: ' + key, stale['drift'])
+        self.assertTrue(stale['actions'])
+
+    def test_invalid_inventory_cannot_pass_or_hide_explicit_root(self):
+        self.install()
+        inventory = self.root.resolve() / 'roots.txt'
+        inventory.write_text('# no projects')
+        link = self.root.resolve() / 'linked'
+        link.symlink_to(inventory)
+        for path in (inventory, link, self.root.resolve() / 'missing'):
+            report = json.loads(self.audit(1, '--projects-file', path, '--json'))
+            self.assertIn('project list:', report['errors'][0])
+            self.assertEqual(report['projects'][0]['status'], 'match')
+
+    def test_refresh_requires_evidence_and_does_not_mask_other_changes(self):
+        from install import adapters, record
+        from upstream import MATT_SKILLS
+
+        saved = self.install()
+        files = saved['files']
+        for name in MATT_SKILLS:
+            for leaf in ('LICENSE', 'SKILL.md'):
+                key = f'.agents/skills/{name}/{leaf}'
+                path = self.root / key
+                path.parent.mkdir(exist_ok=True)
+                path.write_bytes(b'import')
+                files[key] = {'kind': 'file', 'sha256': digest(b'import'), 'executable': False}
+        for key, entry in adapters(None, ['grilling', 'domain-modeling']).items():
+            if entry['kind'] == 'link':
+                (self.root / key).symlink_to(entry['target'])
+            else:
+                (self.root / key).write_bytes(entry['data'])
+            files[key] = record(entry)
+
+        def report():
+            self.manifest.write_text(json.dumps(saved))
+            before = self.snapshot()
+            result = json.loads(self.audit(1, '--json'))['projects'][0]
+            self.assertEqual(before, self.snapshot())
+            return result
+
+        self.assertEqual(report()['status'], 'drift')
+        saved['upstream'] = {'mattpocock/skills': 'invalid'}
+        self.assertEqual(report()['status'], 'unknown')
+        saved['upstream'] = {'mattpocock/skills': 'a' * 40}
+        refreshed = report()
+        self.assertEqual(refreshed['status'], 'review')
+        self.assertEqual(refreshed['integrity'] + refreshed['drift'], [])
+        self.assertEqual(refreshed['managed_skills'], 19)
+        self.assertIn('extra imported skill: /grilling', refreshed['imports'])
+        self.assertIn('import differs from bundle: .agents/skills/grill/SKILL.md', refreshed['imports'])
+        (self.root / '.agents/skills/grill/SKILL.md').write_text('edit')
+        (self.root / '.agents/skills/grilling/LICENSE').unlink()
+        key = '.cursor/commands/grilling.md'
+        files[key]['sha256'] = digest(b'other')
+        (self.root / key).write_bytes(b'other')
+        files['.agents/skills/extra/SKILL.md'] = files[key]
+        changed = report()
+        self.assertEqual(changed['status'], 'drift')
+        self.assertIn('locally modified: .agents/skills/grill/SKILL.md', changed['integrity'])
+        self.assertIn('missing: .agents/skills/grilling/LICENSE', changed['integrity'])
+        self.assertIn('manifest differs from distribution: ' + key, changed['drift'])
+        self.assertIn('extra managed skill outside distribution: /extra', changed['drift'])
