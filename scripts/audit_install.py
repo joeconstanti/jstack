@@ -10,7 +10,10 @@ from upstream import SEO_DEST
 
 def checked_path(path):
     """Reject linked ancestors before inspecting the leaf, including dangling links."""
-    path = path.expanduser().absolute()
+    try:
+        path = path.expanduser().absolute()
+    except RuntimeError as error:
+        raise ValueError(f'cannot expand home directory: {path}') from error
     for parent in reversed(path.parents):
         if parent.is_symlink():
             raise ValueError(f'unsafe parent symlink: {parent}')

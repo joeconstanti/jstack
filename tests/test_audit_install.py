@@ -81,12 +81,19 @@ class InstallationAuditTests(unittest.TestCase):
         empty = self.root / 'other'
         empty.mkdir()
         for data in ['{', '[]', '{}', json.dumps(dict(saved, version=None)),
+                     json.dumps(dict(saved, schema=True)), json.dumps(dict(saved, schema=1.0)),
                      json.dumps(dict(saved, files={'.agents/skills/check/../../../outside': {}}))]:
             self.manifest.write_text(data)
             output = self.audit(1, '--project', empty.resolve())
             self.assertIn(f'{self.root.resolve()}: unknown installation', output)
             self.assertIn(f'{empty.resolve()}: unknown installation: missing manifest', output)
             self.assertEqual(self.manifest.read_text(), data)
+
+    def test_unknown_home_does_not_hide_later_projects(self):
+        output = self.audit(1, '--project', '~jstack-no-such-user-99999/project',
+                            '--project', self.root.resolve())
+        self.assertIn('cannot expand', output)
+        self.assertEqual(output.count('missing manifest'), 2)
 
     def test_links_are_never_used_as_file_sources(self):
         self.install()

@@ -88,7 +88,8 @@ def load_manifest(root):
 def parse_manifest(text, root=None):
     """With no root, validate the data without resolving installed paths."""
     manifest = json.loads(text)
-    if not isinstance(manifest, dict) or manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict):
+    if (not isinstance(manifest, dict) or type(manifest.get('schema')) is not int
+            or manifest['schema'] != 1 or not isinstance(manifest.get('files'), dict)):
         raise ValueError('Invalid jstack manifest: expected schema 1 and a files object.')
     validate_records(root, manifest['files'])
     validate_records(root, manifest.get('seo_files', {}), seo=True)
