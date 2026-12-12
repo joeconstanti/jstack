@@ -34,8 +34,11 @@ python3 -m unittest discover -s tests -v
 ```
 
 For local release checks, run `python3 -m scripts.audit_catalog` and follow the
-[README](../README.md) procedure for explicit note and project paths. The suite
-uses temporary projects so CI needs no access to consumer repositories or notes.
+[README](../README.md) procedure for explicit note and project paths. For repeat checks,
+run `python3 -m scripts.audit_catalog --projects-file /path/to/projects.txt --json`.
+Keep both the exit status and report. Investigate each non-match before
+reporting adoption. The suite uses temporary projects so CI needs no access
+to consumer repositories or notes.
 
 For workflow edits, also run `actionlint .github/workflows/check.yml` when installed.
 No third-party Python packages or authenticated clients are needed for CI.

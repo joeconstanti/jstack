@@ -212,8 +212,30 @@ python3 -m scripts.audit_catalog --note "path/to/repo-note.md" \
   --project "/path/to/project one" --project /path/to/project-two
 ```
 
-Exit status 1 means drift or an incomplete check. Record each installed version
-separately. A matching version alone does not establish matching content.
+For repeated checks, keep a local UTF-8 list with one physical project path
+per line. Relative paths start at the list's directory. Spaces inside paths
+need no quotes. Blank lines and lines starting with `#` are ignored. An empty
+or unreadable list fails the audit. Explicit projects run first.
+
+```sh
+python3 -m scripts.audit_catalog --projects-file /path/to/projects.txt --json
+```
+
+Save stdout with the release evidence, including when the command exits 1.
+Compare `version` and `bundle_sha256` between runs. The digest covers the sorted
+standard install records (paths, hashes, executable flags and link targets).
+It identifies the bundled payload independently of Git history. Each project's
+`manifest_sha256` covers its saved schema 1 `files` records. Whole-directory
+links and imports can change this digest. Local edits appear in `integrity`.
+The audit needs no manifest migration.
+
+Exit 0 requires successful catalog checks and a `match` for each requested
+project. Exit 1 includes `unknown`, `drift` and `review`. A refresh recorded
+under `mattpocock/skills` can replace both grill skills and add `/grilling`
+and `/domain-modeling`. If these imports are the only difference, keep them
+and review the recorded commit separately. The audit cannot authenticate
+upstream bytes offline. It still checks the adapters and all saved paths.
+A reinstall can fetch new imports even at the same version.
 
 - **Missing** or **locally modified** means a managed path is absent or its
   SHA-256, executable flag, type or link text differs from the saved manifest.

@@ -1,13 +1,14 @@
 """Compare the bundled jstack catalog with its README and optional repo note and projects."""
 
 import argparse
+import json
 from collections import Counter
 from pathlib import Path
 import re
 import sys
 
 from install import SOURCE, validate_release
-from scripts.audit_install import audit_project, read_regular
+from scripts.audit_install import audit_project, distribution, fingerprint, read_regular
 
 
 NUMBERS = (
@@ -51,18 +52,57 @@ def audit(text, skills):
     return errors
 
 
+def project_list(path):
+    roots = []
+    for row in read_regular(path).splitlines():
+        row = row.strip()
+        if row and not row.startswith('#'):
+            roots.append(path.expanduser().parent / row)
+    if not roots:
+        raise ValueError('empty project list')
+    return roots
+
+
+def print_project(result, version):
+    project = result['project']
+    if result['status'] == 'unknown':
+        print(f"{project}: unknown installation: {result['error']}", file=sys.stderr)
+        return
+    print(
+        f"{project}: {result['status']}, installed {result['installed']!r}, distribution {version!r}, "
+        f"{result['managed_skills']} managed skills, {result['seo_records']} SEO records checked against manifest only"
+    )
+    for name in result['unmanaged']:
+        print(f'{project}: unmanaged skill directory (ignored): {name}')
+    for category in ('integrity', 'drift', 'imports', 'actions'):
+        for item in result[category]:
+            print(f'{project}: {item}', file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--note', type=Path, help='Also read the repo-sync block in this file')
-    parser.add_argument('--project', type=Path, action='append', default=[],
-                        help='Compare an installed project root (repeat for more projects)')
+    parser.add_argument(
+        '--project',
+        type=Path,
+        action='append',
+        default=[],
+        help='Compare an installed project root (repeat for more projects)',
+    )
+    parser.add_argument('--projects-file', type=Path, help='One project per line, relative to this list')
+    parser.add_argument('--json', action='store_true', help='Print a deterministic JSON report')
     args = parser.parse_args()
     try:
         catalog = validate_release()
         skills = {skill.name for skill in catalog}
+        version = read_regular(SOURCE / 'VERSION').strip()
+        bundle = distribution(catalog)
         errors = ['README.md: ' + error for error in audit(read_regular(SOURCE / 'README.md'), skills)]
     except (OSError, ValueError) as error:
-        print(error, file=sys.stderr)
+        if args.json:
+            print(json.dumps({'errors': [str(error)], 'projects': []}))
+        else:
+            print(error, file=sys.stderr)
         return 1
     if args.note:
         try:
@@ -70,17 +110,45 @@ def main():
             errors.extend('repo note: ' + error for error in audit(block, skills))
         except (OSError, ValueError) as error:
             errors.append(f'repo note: {error}')
+    if args.projects_file:
+        try:
+            listed = dict.fromkeys(project_list(args.projects_file))
+            args.project.extend(root for root in listed if root not in args.project)
+        except (OSError, ValueError) as error:
+            errors.append(f'project list: {error}')
+    results = []
     for project in args.project:
         try:
-            errors.extend(f'{project}: {error}' for error in audit_project(project, catalog))
+            results.append(audit_project(project, catalog, bundle, version))
         except (OSError, ValueError, RecursionError) as error:
-            errors.append(f'{project}: unknown installation: {error}')
-    if errors:
-        print('\n'.join(errors), file=sys.stderr)
-        return 1
-    sources = 'README.md and repo note' if args.note else 'README.md'
-    print(f'Catalog matches {sources} ({len(skills)} skills).')
-    return 0
+            results.append({'project': str(project), 'status': 'unknown', 'error': str(error)})
+
+    failed = bool(errors) or any(item['status'] != 'match' for item in results)
+    identity = fingerprint(bundle)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    'version': version,
+                    'bundle_sha256': identity,
+                    'skills': sorted(skills),
+                    'errors': errors,
+                    'projects': results,
+                },
+                sort_keys=True,
+                indent=2,
+            )
+        )
+    else:
+        print(f'Bundle {version} SHA-256 {identity}')
+        for result in results:
+            print_project(result, version)
+        for error in errors:
+            print(error, file=sys.stderr)
+        if not failed:
+            sources = 'README.md and repo note' if args.note else 'README.md'
+            print(f'Catalog matches {sources} ({len(skills)} skills).')
+    return int(failed)
 
 
 if __name__ == '__main__':

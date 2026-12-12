@@ -201,6 +201,12 @@ def plan(root, imported=(), skills=None):
     desired['.agents/jstack/LICENSE'] = file_entry((SOURCE / 'LICENSE').read_bytes())
     # Every skill points here, so shared rules live in one place.
     desired['.agents/jstack/rules.md'] = file_entry((SOURCE / 'shared/rules.md').read_bytes())
+    desired.update(adapters(root, names))
+    return desired
+
+
+def adapters(root, names):
+    desired = {}
     for name in sorted(names):
         for provider in PROVIDERS:
             relative = f'{provider}/skills/{name}'
