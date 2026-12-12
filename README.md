@@ -192,6 +192,19 @@ Validate the source catalog without a target project or filesystem writes:
 python3 install.py validate
 ```
 
+Before a release, compare the Commands table and advertised counts with the
+bundled skills. The test suite checks the README. To also check a generated
+repo note, pass its path explicitly. Only the content between `repo-sync:start`
+and `repo-sync:end` is checked. Both commands are read-only and exit with a
+nonzero status on drift.
+
+```sh
+python3 -m scripts.audit_catalog
+python3 -m scripts.audit_catalog --note "path/to/repo-note.md"
+```
+
+Use `install.py check --project` separately to verify an installed copy.
+
 Before writing, the installer validates skill names, frontmatter, the 60-line
 limit, local reference paths and typed-only policies. Frontmatter uses the small
 repository convention: plain `name`, JSON-quoted `description`, and optional
