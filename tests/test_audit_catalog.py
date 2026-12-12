@@ -61,7 +61,7 @@ class CatalogAuditTests(unittest.TestCase):
         result = subprocess.run(command, cwd=SOURCE, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         with tempfile.TemporaryDirectory() as temp:
-            note = Path(temp) / 'example note.md'
+            note = Path(temp).resolve() / 'example note.md'
             command.extend(['--note', str(note)])
             readme = (SOURCE / 'README.md').read_text(encoding='utf-8')
             for name, status in [('pull', 0), ('retired', 1)]:
