@@ -33,6 +33,10 @@ python3 install.py validate
 python3 -m unittest discover -s tests -v
 ```
 
+For local release checks, run `python3 -m scripts.audit_catalog` and follow the
+[README](../README.md) procedure for explicit note and project paths. The suite
+uses temporary projects so CI needs no access to consumer repositories or notes.
+
 For workflow edits, also run `actionlint .github/workflows/check.yml` when installed.
 No third-party Python packages or authenticated clients are needed for CI.
 SEO tests use disposable offline fixtures; live client probes remain opt-in and

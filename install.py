@@ -82,7 +82,12 @@ def load_manifest(root):
     path = safe_path(root, MANIFEST, True)
     if not path.exists():
         return {'files': {}}
-    manifest = json.loads(path.read_text(encoding='utf-8'))
+    return parse_manifest(path.read_text(encoding='utf-8'), root)
+
+
+def parse_manifest(text, root=None):
+    """With no root, validate the data without resolving installed paths."""
+    manifest = json.loads(text)
     if not isinstance(manifest, dict) or manifest.get('schema') != 1 or not isinstance(manifest.get('files'), dict):
         raise ValueError('Invalid jstack manifest: expected schema 1 and a files object.')
     validate_records(root, manifest['files'])
@@ -94,9 +99,12 @@ def validate_records(root, files, seo=False):
     if not isinstance(files, dict):
         raise ValueError('Invalid imported files manifest.')
     for relative, entry in files.items():
-        path = safe_path(root, relative)
-        if seo and relative.startswith(upstream.SEO_DEST + '/') and path.parent.resolve() != path.parent:
-            raise ValueError(f'Unsafe SEO destination parent symlink: {relative}')
+        if root is not None:
+            path = safe_path(root, relative)
+            if seo and relative.startswith(upstream.SEO_DEST + '/') and path.parent.resolve() != path.parent:
+                raise ValueError(f'Unsafe SEO destination parent symlink: {relative}')
+        elif '..' in Path(relative).parts or Path(relative).is_absolute():
+            raise ValueError(f'Unsafe managed path: {relative}')
         if Path(relative).as_posix() != relative or not managed_path(relative, entry.get('kind') if isinstance(entry, dict) else None, seo):
             raise ValueError(f'Invalid unowned manifest path: {relative}')
         if not isinstance(entry, dict):
@@ -193,15 +201,20 @@ def plan(root, imported=(), skills=None):
     # Every skill points here, so shared rules live in one place.
     desired['.agents/jstack/rules.md'] = file_entry((SOURCE / 'shared/rules.md').read_bytes())
     for name in sorted(names):
-        canonical = root / '.agents/skills' / name
         for provider in PROVIDERS:
-            alias = safe_path(root, f'{provider}/skills/{name}')
-            safe_path(root, f'{provider}/skills/{name}', True)
-            # Existing whole-directory discovery links already expose this skill.
-            if alias.parent.resolve() == canonical.parent.resolve():
-                continue
-            target = os.path.relpath(canonical, alias.parent.resolve())
-            desired[f'{provider}/skills/{name}'] = {'kind': 'link', 'target': target}
+            relative = f'{provider}/skills/{name}'
+            if root is None:
+                # Generate the standard layout without resolving installed links.
+                target = f'../../.agents/skills/{name}'
+            else:
+                canonical = root / '.agents/skills' / name
+                alias = safe_path(root, relative)
+                safe_path(root, relative, True)
+                # Existing whole-directory discovery links already expose this skill.
+                if alias.parent.resolve() == canonical.parent.resolve():
+                    continue
+                target = os.path.relpath(canonical, alias.parent.resolve())
+            desired[relative] = {'kind': 'link', 'target': target}
         # Adapters load the canonical skill so skill-local references have one base.
         prompt = (f'Read `.agents/skills/{name}/SKILL.md` and follow it for this request.\n'
                   'Resolve its relative references from that skill folder.\n'

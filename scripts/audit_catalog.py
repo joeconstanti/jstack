@@ -1,4 +1,4 @@
-"""Compare the bundled jstack catalog with its README and an optional repo note."""
+"""Compare the bundled jstack catalog with its README and optional repo note and projects."""
 
 import argparse
 from collections import Counter
@@ -7,6 +7,7 @@ import re
 import sys
 
 from install import SOURCE, validate_release
+from scripts.audit_install import audit_project, read_regular
 
 
 NUMBERS = (
@@ -53,19 +54,27 @@ def audit(text, skills):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--note', type=Path, help='Also read the repo-sync block in this file')
+    parser.add_argument('--project', type=Path, action='append', default=[],
+                        help='Compare an installed project root (repeat for more projects)')
     args = parser.parse_args()
     try:
-        skills = {skill.name for skill in validate_release()}
-        readme = SOURCE / 'README.md'
-        if readme.is_symlink():
-            raise ValueError('Unsafe source symlink: README.md')
-        errors = ['README.md: ' + error for error in audit(readme.read_text(encoding='utf-8'), skills)]
-        if args.note:
-            block = generated_block(args.note.read_text(encoding='utf-8'))
-            errors.extend('repo note: ' + error for error in audit(block, skills))
+        catalog = validate_release()
+        skills = {skill.name for skill in catalog}
+        errors = ['README.md: ' + error for error in audit(read_regular(SOURCE / 'README.md'), skills)]
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+    if args.note:
+        try:
+            block = generated_block(read_regular(args.note))
+            errors.extend('repo note: ' + error for error in audit(block, skills))
+        except (OSError, ValueError) as error:
+            errors.append(f'repo note: {error}')
+    for project in args.project:
+        try:
+            errors.extend(f'{project}: {error}' for error in audit_project(project, catalog))
+        except (OSError, ValueError, RecursionError) as error:
+            errors.append(f'{project}: unknown installation: {error}')
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1

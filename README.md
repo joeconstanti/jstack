@@ -192,18 +192,46 @@ Validate the source catalog without a target project or filesystem writes:
 python3 install.py validate
 ```
 
-Before a release, compare the Commands table and advertised counts with the
-bundled skills. The test suite checks the README. To also check a generated
-repo note, pass its path explicitly. Only the content between `repo-sync:start`
-and `repo-sync:end` is checked. Both commands are read-only and exit with a
-nonzero status on drift.
+Before a release, run these local checks from the distribution checkout.
+The audit validates the bundled catalog and compares its command names and
+counts with the README. The suite also checks disposable project installations.
 
 ```sh
 python3 -m scripts.audit_catalog
-python3 -m scripts.audit_catalog --note "path/to/repo-note.md"
+python3 -m unittest discover -s tests -v
 ```
 
-Use `install.py check --project` separately to verify an installed copy.
+Then check the optional generated Vault note and each project you intend to
+report on. Use physical paths without symlink components. Omit `--note` if
+unavailable and repeat `--project` for more roots. No projects are discovered
+automatically. The audit reads only the note's `repo-sync:start` to
+`repo-sync:end` block for comparison. It never fetches, updates or repairs.
+
+```sh
+python3 -m scripts.audit_catalog --note "path/to/repo-note.md" \
+  --project "/path/to/project one" --project /path/to/project-two
+```
+
+Exit status 1 means drift or an incomplete check. Record each installed version
+separately. A matching version alone does not establish matching content.
+
+- **Missing** or **locally modified** means a managed path is absent or its
+  SHA-256, executable flag, type or link text differs from the saved manifest.
+- **Manifest differs from distribution** or **outside distribution** flags
+  differences even for intact installs. Refreshed imports can intentionally
+  differ from the bundle. Check their recorded revisions. Optional SEO records
+  are checked against the manifest only. No upstream freshness is implied.
+- **Unknown** means ownership or safety could not be established. **Unmanaged**
+  at a required path is a conflict. Unrelated local skill directories are
+  listed for information and ignored. Use physical paths for linked roots.
+  The standard provider link to `../.agents/skills` is recognised directly.
+
+Review each discrepancy before release. Correct source documentation first,
+then regenerate the note separately if authorised and recheck it. Preserve
+local edits and confirm ownership before any separately approved upgrade.
+Preview the update first (it can fetch imports), then rerun the audit after
+the update. `install.py check --project` alone checks the saved installation
+without comparing it with this distribution.
 
 Before writing, the installer validates skill names, frontmatter, the 60-line
 limit, local reference paths and typed-only policies. Frontmatter uses the small
